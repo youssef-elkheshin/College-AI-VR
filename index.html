@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>College-Quiz</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f8fafc;--card:#fff;--tx:#1e293b;--mut:#64748b;--line:#e2e8f0;--pri:#4f46e5;--ok:#059669;--bad:#e11d48;--soft:#eef2ff}
+html.dark{--bg:#0f172a;--card:#1e293b;--tx:#f1f5f9;--mut:#94a3b8;--line:#334155;--soft:#312e81}
+*{box-sizing:border-box}
+body{margin:0;font-family:Cairo,Tahoma,sans-serif;background:var(--bg);color:var(--tx);line-height:1.7}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+.wrap{max-width:1000px;margin:auto;padding:14px}
+header .wrap{display:flex;align-items:center;gap:10px}
+.brand{flex:1;cursor:pointer}.brand b{font-size:20px}.brand small{display:block;color:var(--mut)}
+a.btn{text-decoration:none;display:inline-block}summary{cursor:pointer;font-weight:700}
+button,.btn{font:inherit;font-weight:700;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:12px;padding:8px 14px}
+button.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
+button.bad{color:var(--bad)}button:disabled{opacity:.45;cursor:default}
+input,select,textarea{font:inherit;width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:9px}
+input[type=checkbox],input[type=radio]{width:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>.grow{flex:1;min-width:160px}
+.tile{text-align:right}.tile.on{border-color:var(--pri);background:var(--soft)}
+.tile small{display:block;color:var(--mut);font-weight:400}
+.qtext{white-space:pre-wrap;unicode-bidi:plaintext;text-align:start;overflow-wrap:anywhere;font-weight:700}
+.code{font-family:Consolas,monospace;direction:ltr;text-align:left}
+.opt{display:block;width:100%;margin-bottom:8px;text-align:start;direction:ltr}
+.opt span{unicode-bidi:plaintext;white-space:pre-wrap}
+.opt.ok{border-color:var(--ok);background:#05966922}.opt.no{border-color:var(--bad);background:#e11d4822}.opt.sel{border-color:var(--pri);background:var(--soft)}
+.opt:disabled{opacity:1}
+.mut{color:var(--mut);font-size:13px}
+.nav{display:flex;flex-wrap:wrap;gap:5px}.nav button{width:42px;padding:4px}
+.nav .cur{outline:3px solid var(--pri)}.nav .ok{background:var(--ok);color:#fff}.nav .no{background:var(--bad);color:#fff}.nav .sel{background:var(--pri);color:#fff}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.item{border-bottom:1px solid var(--line);padding:10px 0}
+.hidden{display:none}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 18px;border-radius:12px;z-index:9}
+footer{text-align:center;color:var(--mut);padding:20px;font-size:13px}
+label{font-weight:700;font-size:14px;display:block;margin:8px 0 3px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand" id="brand"><b id="siteName"></b><small id="owner" dir="ltr"></small></div>
+  <button id="adminBtn">⚙️ الأدمن</button>
+  <button id="themeBtn" title="الوضع الليلي">🌓</button>
+</div></header>
+<main class="wrap" id="app"></main>
+<footer id="foot"></footer>
+<div id="toast" class="hidden"></div>
+<script type="application/json" id="seed">{"version":1,"settings":{"name":"College-Quiz","owner":"ENG/Youssef_Elkheshin_VR","desc":"منصة اختبارات الكلية","pass":"admin123"},"cats":[],"questions":[]}</script>
+<script>
+"use strict";
+/* ====== إعدادات Supabase: حط القيمتين هنا ====== */
+const SUPABASE_URL = 'https://uaipyxpmypgpzehfaufs.supabase.co';   // مثال: https://abcd1234.supabase.co
+const SUPABASE_KEY = 'sb_publishable_PvhZ-IMWQ83F5tGdayIzgw_j1q2Pd-C';   // المفتاح العام فقط: publishable أو anon (ممنوع secret / service_role)
+const PRISTINE = document.documentElement.cloneNode(true);
+const KEY='college_quiz_data', BKEY='college_quiz_previous', SKEY='college_quiz_scores', TKEY='college_quiz_theme';
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+const seed=JSON.parse(document.getElementById('seed').textContent);
+let DB=seed;
+const saved=store.get(KEY);
+if(saved){ if(saved.base===seed.version) DB=saved.data; else store.set(BKEY,saved.data); }
+
+const $=id=>document.getElementById(id);
+const app=$('app');
+function h(tag,props={},...kids){const e=document.createElement(tag);
+  for(const k in props){const v=props[k]; if(k.startsWith('on'))e.addEventListener(k.slice(2),v); else if(k==='class')e.className=v; else e[k]=v;}
+  for(const c of kids.flat()) if(c!==null&&c!==false&&c!==undefined) e.append(c);
+  return e;}
+const btn=(text,fn,cls='')=>h('button',{type:'button',class:cls,onclick:fn},text);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const L=i=>String.fromCharCode(65+i);
+const qtext=t=>h('div',{class:'qtext'+(/\n/.test(t)&&/[;{}]/.test(t)?' code':''),dir:'auto'},t);
+function toast(m){const t=$('toast');t.textContent=m;t.classList.remove('hidden');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.add('hidden'),3000)}
+function save(){if(CLOUD){dirty=true;store.set(CKEY,{data:DB,dirty,stamp});push();return}
+  if(!store.set(KEY,{base:seed.version,data:DB}))toast('⚠️ المتصفح رفض الحفظ، نزّل نسخة احتياطية حالًا')}
+
+/* ---------- Supabase ---------- */
+const CLOUD=!!(SUPABASE_URL&&SUPABASE_KEY), CKEY='college_quiz_cloud';
+let session=null, stamp=null, dirty=false, pushing=false;
+async function api(path,opt={},retry=true){
+  const headers={apikey:SUPABASE_KEY,'Content-Type':'application/json',...opt.headers};
+  if(session)headers.Authorization='Bearer '+session.access_token;
+  else if(SUPABASE_KEY.startsWith('eyJ'))headers.Authorization='Bearer '+SUPABASE_KEY;
+  const r=await fetch(SUPABASE_URL.replace(/\/+$/,'')+path,{...opt,headers});
+  if(r.status===401&&session&&retry){const old=session;session=null;
+    try{session=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:old.refresh_token})},false)}catch(e){session=old;throw e}
+    return api(path,opt,false)}
+  const body=await r.json().catch(()=>null);
+  if(!r.ok)throw new Error((body&&(body.message||body.error_description||body.msg))||('HTTP '+r.status));
+  return body}
+const fetchCloud=async()=>(await api('/rest/v1/quiz?id=eq.1&select=data,updated_at'))[0];
+async function push(){if(pushing||!session)return;pushing=true;
+  try{while(dirty){dirty=false;const now=new Date().toISOString();
+      const rows=await api(stamp?'/rest/v1/quiz?id=eq.1&updated_at=eq.'+encodeURIComponent(stamp):'/rest/v1/quiz',
+        {method:stamp?'PATCH':'POST',headers:{Prefer:'return=representation'},body:JSON.stringify({id:1,data:DB,updated_at:now})});
+      if(!rows.length)throw new Error('البيانات اتغيرت من جهاز تاني أو الحساب ده مش أدمن');
+      stamp=rows[0].updated_at;store.set(CKEY,{data:DB,dirty,stamp})}
+    toast('☁️ اتحفظ أونلاين')}
+  catch(e){dirty=true;store.set(CKEY,{data:DB,dirty,stamp});toast('⚠️ متحفظش أونلاين: '+e.message)}
+  pushing=false}
+async function login(email,password){
+  session=await api('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})},false);
+  try{const me=await api('/rest/v1/admins?select=user_id');
+    if(!me.length)throw new Error('الحساب ده مش أدمن');
+    const row=await fetchCloud(),cache=store.get(CKEY);
+    if(cache&&cache.dirty&&confirm('فيه تعديلات على الجهاز ده لسه مترفعتش. ترفعها وتستبدل الموجود أونلاين؟')){DB=cache.data;stamp=row?row.updated_at:null;save()}
+    else if(row){DB=row.data;stamp=row.updated_at;dirty=false;store.set(CKEY,{data:DB,dirty,stamp})}
+    else{const local=store.get(KEY);if(local)DB=local.data;stamp=null;save()}
+  }catch(e){session=null;throw e}}
+async function boot(){
+  if(!CLOUD)return home();
+  show(h('div',{class:'card'},'جاري التحميل...'));
+  const cache=store.get(CKEY);
+  try{const row=await fetchCloud();if(row){DB=row.data;stamp=row.updated_at;if(!(cache&&cache.dirty))store.set(CKEY,{data:DB,dirty:false,stamp})}}
+  catch(e){if(cache)DB=cache.data;toast('مفيش اتصال بقاعدة البيانات: '+e.message)}
+  if(!logged)home()}
+function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+const cat=id=>DB.cats.find(c=>c.id===id);
+const sections=()=>DB.cats.flatMap(c=>c.sections.map(s=>({...s,cat:c})));
+const secName=id=>{const s=sections().find(x=>x.id===id);return s?s.cat.name+' • '+s.name:'بدون قسم'};
+const qsOfCat=c=>DB.questions.filter(q=>c.sections.some(s=>s.id===q.sec));
+function header(){const s=DB.settings;document.title=s.name;$('siteName').textContent=s.name;$('owner').textContent=s.owner;
+  $('foot').textContent=s.owner+' • '+s.name+' — '+DB.questions.length+' سؤال';}
+function show(...nodes){app.replaceChildren(...nodes.flat().filter(Boolean));header();window.scrollTo(0,0)}
+
+/* ---------- files / links / videos ---------- */
+const files=()=>DB.files||(DB.files=[]);
+const safeUrl=u=>{try{const x=new URL(u);return /^https?:$/.test(x.protocol)?x.href:null}catch(e){return null}};
+function youtubeId(u){const m=String(u).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([\w-]{11})/);return m?m[1]:null}
+const link=(text,href)=>h('a',{class:'btn',href,target:'_blank',rel:'noopener'},text);
+function fileCard(f){const url=safeUrl(f.url);if(!url)return null;const yt=youtubeId(url),pdf=!!f.path;
+  const frame=h('div');
+  return h('div',{class:'item'},h('b',{},(pdf?'📄 ':yt?'🎬 ':'🔗 ')+f.title),h('div',{class:'mut'},f.sec?secName(f.sec):'عام'),
+    h('div',{class:'row'},yt?btn('شاهد هنا',()=>{if(frame.firstChild)return frame.replaceChildren();
+        frame.append(h('iframe',{src:'https://www.youtube-nocookie.com/embed/'+yt,allowFullscreen:true,referrerPolicy:'strict-origin-when-cross-origin',style:'width:100%;aspect-ratio:16/9;border:0;border-radius:12px;margin-top:8px'}))}):null,
+      link(pdf?'فتح':yt?'فتح في يوتيوب':'فتح اللينك',url),
+      pdf?link('⬇️ تنزيل',url+'?download='+encodeURIComponent(f.title+'.pdf')):null),frame)}
+async function removeStored(list){const paths=list.map(f=>f.path).filter(Boolean);
+  if(!paths.length||!CLOUD)return;
+  try{await api('/storage/v1/object/materials',{method:'DELETE',body:JSON.stringify({prefixes:paths})})}
+  catch(e){toast('اتشال من القائمة، بس الملف لسه في Storage: '+e.message)}}
+function filesTab(){
+  const sec=secSelect(lastSec,'عام (مش تبع قسم)'),title=h('input',{placeholder:'العنوان',dir:'auto'}),url=h('input',{placeholder:'https://...',dir:'ltr'}),file=h('input',{type:'file',accept:'application/pdf,.pdf'});
+  const add=item=>{files().push({id:uid(),sec:sec.value,...item});save();admin();toast('اتضاف ✅')};
+  const upload=btn('رفع PDF',async()=>{const f=file.files[0];
+    if(!f)return toast('اختار ملف الأول');
+    if(!/\.pdf$/i.test(f.name))return toast('PDF بس');
+    if(f.size>50*1024*1024)return toast('الملف أكبر من 50MB');
+    const path=uid()+'.pdf';upload.disabled=true;upload.textContent='جاري الرفع...';
+    try{await api('/storage/v1/object/materials/'+path,{method:'POST',headers:{'Content-Type':'application/pdf'},body:f});
+      add({title:title.value.trim()||f.name.replace(/\.pdf$/i,''),path,url:SUPABASE_URL+'/storage/v1/object/public/materials/'+path})}
+    catch(e){toast('فشل الرفع: '+e.message);upload.disabled=false;upload.textContent='رفع PDF'}},'pri');
+  return [h('div',{class:'card'},h('label',{},'القسم'),sec,h('label',{},'العنوان'),title,
+      h('label',{},'ملف PDF'),CLOUD?[file,h('br'),h('br'),upload]:h('div',{class:'mut'},'رفع الملفات محتاج Supabase'),
+      h('label',{},'أو لينك / فيديو يوتيوب'),url,h('br'),h('br'),btn('إضافة اللينك',()=>{const u=safeUrl(url.value.trim());
+        if(!u||!title.value.trim())return toast('اكتب العنوان ولينك صحيح يبدأ بـ https');add({title:title.value.trim(),url:u})},'pri')),
+    h('div',{class:'card'},h('b',{},'المضاف ('+files().length+')'),files().map(f=>h('div',{},fileCard(f),
+      h('div',{class:'row'},btn('تعديل الاسم',()=>{const n=prompt('الاسم الجديد',f.title);if(n&&n.trim()){f.title=n.trim();save();admin()}}),
+        btn('حذف',()=>{if(confirm('تحذف؟')){DB.files=files().filter(x=>x!==f);removeStored([f]);save();admin()}},'bad')))))]}
+
+/* ---------- home ---------- */
+let pick={cat:'',sec:''}, opts={mode:'instant',shufQ:false,shufO:false,limit:0,mins:0};
+function home(){stopTimer();
+  if(pick.cat&&!cat(pick.cat))pick={cat:'',sec:''};
+  if(!DB.questions.length&&!files().length){show(h('div',{class:'card'},h('h2',{},'لسه مفيش أسئلة 📭'),h('p',{},'افتح لوحة الأدمن وضيف أول سؤال.'),btn('افتح لوحة الأدمن',admin,'pri')));return}
+  const c=cat(pick.cat);
+  const pool=()=>pick.sec?DB.questions.filter(q=>q.sec===pick.sec):c?qsOfCat(c):DB.questions;
+  const tile=(name,n,on,fn)=>h('button',{class:'tile'+(on?' on':''),onclick:fn},name,h('small',{},n+' سؤال'));
+  const scoreKey=pick.sec||pick.cat||'all', best=(store.get(SKEY)||{})[scoreKey];
+  const results=h('div');
+  const search=h('input',{placeholder:'ابحث في الأسئلة...',oninput(){const v=this.value.trim().toLowerCase();
+    results.replaceChildren(...(v.length<2?[]:DB.questions.filter(q=>(q.q+' '+q.o.join(' ')).toLowerCase().includes(v)).slice(0,15).map(q=>h('div',{class:'item'},qtext(q.q),btn('حل السؤال',()=>start([q]))))))}});
+  const num=(k,label)=>h('div',{class:'grow'},h('label',{},label),h('input',{type:'number',min:0,value:opts[k],oninput(){opts[k]=Math.max(0,+this.value||0)}}));
+  const check=(k,label)=>h('label',{},h('input',{type:'checkbox',checked:opts[k],onchange(){opts[k]=this.checked}}),' '+label);
+  const mode=h('select',{onchange(){opts.mode=this.value}},h('option',{value:'instant'},'تصحيح فوري'),h('option',{value:'exam'},'وضع الامتحان'));mode.value=opts.mode;
+  show(h('h2',{},DB.settings.desc),
+    h('div',{class:'card'},search,results),
+    h('div',{class:'grid'},tile('🌐 الكل',DB.questions.length,!c,()=>{pick={cat:'',sec:''};home()}),
+      DB.cats.map(x=>tile(x.name,qsOfCat(x).length,pick.cat===x.id,()=>{pick={cat:x.id,sec:''};home()}))),
+    c&&h('div',{class:'card',style:'margin-top:12px'},h('div',{class:'grid'},tile('كل '+c.name,qsOfCat(c).length,!pick.sec,()=>{pick.sec='';home()}),
+      c.sections.map(s=>tile(s.name,DB.questions.filter(q=>q.sec===s.id).length,pick.sec===s.id,()=>{pick.sec=s.id;home()})))),
+    (()=>{const list=files().filter(f=>pick.sec?f.sec===pick.sec:c?c.sections.some(s=>s.id===f.sec):true);
+      return list.length?h('details',{class:'card',style:'margin-top:12px',open:!!c||!DB.questions.length},h('summary',{},'📚 الملفات والفيديوهات ('+list.length+')'),list.map(fileCard)):null})(),
+    h('div',{class:'card',style:'margin-top:12px'},
+      best!==undefined&&h('div',{},'🏆 أعلى درجة: '+best+'%'),
+      h('label',{},'وضع الاختبار'),mode,
+      h('div',{class:'row'},num('limit','عدد الأسئلة (0 = الكل)'),num('mins','الوقت بالدقايق (0 = مفتوح)')),
+      check('shufQ','ترتيب عشوائي للأسئلة'),check('shufO','ترتيب عشوائي للاختيارات'),
+      h('button',{class:'pri',style:'width:100%;margin-top:12px',disabled:!pool().length,onclick(){
+        let list=pool();if(opts.shufQ)list=shuffle(list);
+        const full=!opts.limit||opts.limit>=list.length;if(!full)list=list.slice(0,opts.limit);
+        start(list,full?scoreKey:null)}},'ابدأ الاختبار')));
+}
+
+/* ---------- quiz ---------- */
+let Q=null,timer=null;
+function stopTimer(){clearInterval(timer);timer=null}
+function start(list,scoreKey=null){stopTimer();
+  Q={list:list.map(q=>{if(!opts.shufO)return q;const order=shuffle(q.o.map((_,i)=>i));return {...q,o:order.map(i=>q.o[i]),c:order.indexOf(q.c)}}),
+     ans:{},i:0,mode:opts.mode,scoreKey,end:opts.mins?Date.now()+opts.mins*60000:0};
+  if(Q.end)timer=setInterval(()=>{const left=Math.max(0,Math.round((Q.end-Date.now())/1000));const el=$('clock');
+    if(el)el.textContent='⏱️ '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(!left)finish()},500);
+  question();}
+function question(){const q=Q.list[Q.i],a=Q.ans[Q.i],done=a!==undefined&&Q.mode==='instant';
+  const go=n=>{Q.i=n;question()};
+  const left=Q.end?Math.max(0,Math.round((Q.end-Date.now())/1000)):0;
+  show(h('div',{class:'row'},h('b',{class:'grow'},`سؤال ${Q.i+1} من ${Q.list.length}`),Q.end?h('b',{id:'clock'},'⏱️ '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')):null,btn('خروج',()=>{if(confirm('تخرج من الاختبار؟'))home()})),
+    h('div',{class:'card'},h('div',{class:'mut'},secName(q.sec)),qtext(q.q),h('br'),
+      q.o.map((o,i)=>h('button',{class:'opt '+(done?(i===q.c?'ok':i===a?'no':''):(i===a?'sel':'')),disabled:done,onclick(){Q.ans[Q.i]=i;question()}},L(i)+') ',h('span',{},o))),
+      done&&h('div',{class:'card'},h('b',{},a===q.c?'✅ إجابة صحيحة':'❌ غلط، الصح هو '+L(q.c)),q.ar&&qtext(q.ar),q.en&&qtext(q.en))),
+    h('div',{class:'row'},h('button',{disabled:!Q.i,onclick:()=>go(Q.i-1)},'السابق'),btn('إنهاء',finish,'grow'),h('button',{class:'pri',disabled:Q.i===Q.list.length-1,onclick:()=>go(Q.i+1)},'التالي')),
+    h('div',{class:'card nav',style:'margin-top:12px'},Q.list.map((x,i)=>btn(String(i+1),()=>go(i),(i===Q.i?'cur ':'')+(Q.ans[i]===undefined?'':Q.mode==='exam'?'sel':Q.ans[i]===x.c?'ok':'no')))));}
+function finish(){stopTimer();
+  const n=Q.list.length,right=Q.list.filter((q,i)=>Q.ans[i]===q.c).length,pct=Math.round(right/n*100),wrong=Q.list.filter((q,i)=>Q.ans[i]!==q.c);
+  if(Q.scoreKey){const s=store.get(SKEY)||{};s[Q.scoreKey]=Math.max(pct,s[Q.scoreKey]||0);store.set(SKEY,s)}
+  show(h('div',{class:'card'},h('h2',{},`النتيجة: ${right} من ${n} (${pct}%)`),h('div',{class:'row'},btn('الرئيسية',home,'pri'),wrong.length?btn('أعد الأسئلة الغلط',()=>start(wrong)):null)),
+    Q.list.map((q,i)=>h('div',{class:'card'},h('b',{},Q.ans[i]===q.c?'✅':Q.ans[i]===undefined?'⏭️ لم تُجب':'❌'),qtext(q.q),
+      Q.ans[i]!==undefined&&Q.ans[i]!==q.c?h('div',{},'إجابتك: ',h('bdi',{},q.o[Q.ans[i]])):null,h('div',{},'الصح: ',h('bdi',{},q.o[q.c])),q.ar&&qtext(q.ar),q.en&&qtext(q.en))));}
+
+/* ---------- admin ---------- */
+let logged=false,tab='q',editing=null,filter={text:'',sec:''},selected=new Set(),lastSec='';
+function admin(){stopTimer();
+  if(!logged&&CLOUD){const em=h('input',{type:'email',placeholder:'الإيميل',required:true,dir:'ltr'}),pw=h('input',{type:'password',placeholder:'كلمة المرور',required:true});
+    show(h('form',{class:'card',async onsubmit(e){e.preventDefault();try{await login(em.value.trim(),pw.value);logged=true;admin()}catch(x){toast('فشل الدخول: '+x.message)}}},h('h2',{},'دخول الأدمن'),em,h('br'),h('br'),pw,h('br'),h('br'),h('button',{class:'pri'},'دخول')));return}
+  if(!logged){const p=h('input',{type:'password',placeholder:'كلمة المرور'});
+    show(h('form',{class:'card',onsubmit(e){e.preventDefault();if(p.value===DB.settings.pass){logged=true;admin()}else toast('كلمة المرور غلط')}},h('h2',{},'دخول الأدمن'),p,h('br'),h('br'),h('button',{class:'pri'},'دخول')));return}
+  const tabs=[['q','📋 الأسئلة'],['add',editing?'✏️ تعديل':'➕ سؤال جديد'],['cats','🗂️ المواد والأقسام'],['files','📚 الملفات'],['bulk','📥 استيراد'],['set','⚙️ الإعدادات والنشر']];
+  show(h('div',{class:'tabs'},tabs.map(([k,n])=>btn(n,()=>{if(k!=='add')editing=null;tab=k;admin()},tab===k?'pri':'')),btn('خروج',()=>{if(dirty&&!confirm('فيه تعديلات لسه مترفعتش. تخرج؟'))return;logged=false;session=null;home()},'bad')),
+    h('div',{class:'row mut'},`${DB.questions.length} سؤال • ${DB.cats.length} مادة • ${sections().length} قسم`),
+    ({q:listTab,add:formTab,cats:catsTab,files:filesTab,bulk:bulkTab,set:setTab})[tab]());}
+function secSelect(value,first){const s=h('select',{},first?h('option',{value:''},first):null,sections().map(x=>h('option',{value:x.id},x.cat.name+' • '+x.name)));if(value)s.value=value;return s}
+function listTab(){const box=h('div');
+  const matches=()=>DB.questions.filter(q=>(!filter.sec||q.sec===filter.sec)&&(q.q+' '+q.o.join(' ')).toLowerCase().includes(filter.text.toLowerCase()));
+  let page=50;
+  const draw=()=>{const m=matches();box.replaceChildren(h('div',{class:'mut'},`${m.length} نتيجة • ${selected.size} محدد`),
+    ...m.slice(0,page).map(q=>h('div',{class:'item'},h('div',{class:'row'},h('input',{type:'checkbox',checked:selected.has(q.id),onchange(){this.checked?selected.add(q.id):selected.delete(q.id);draw()}}),h('span',{class:'mut grow'},secName(q.sec)),
+      btn('تعديل',()=>{editing=q.id;tab='add';admin()}),btn('نسخ',()=>{DB.questions.splice(DB.questions.indexOf(q)+1,0,{...q,id:uid(),o:[...q.o]});save();draw()}),
+      btn('حذف',()=>{if(confirm('تحذف السؤال؟')){DB.questions=DB.questions.filter(x=>x!==q);selected.delete(q.id);save();admin()}},'bad')),qtext(q.q),h('div',{class:'mut'},'✔ ',h('bdi',{},q.o[q.c])))),
+    m.length>page?btn('عرض المزيد',()=>{page+=50;draw()}):'')};
+  const sel=secSelect(filter.sec,'كل الأقسام');sel.onchange=()=>{filter.sec=sel.value;selected.clear();draw()};
+  const move=secSelect('','انقل المحدد إلى...');move.onchange=()=>{if(!move.value||!selected.size)return;DB.questions.forEach(q=>{if(selected.has(q.id))q.sec=move.value});selected.clear();save();admin()};
+  draw();
+  return h('div',{class:'card'},h('div',{class:'row'},h('input',{class:'grow',style:'flex:1',placeholder:'بحث...',value:filter.text,oninput(){filter.text=this.value;selected.clear();draw()}}),sel),
+    h('div',{class:'row',style:'margin:10px 0'},btn('حدد كل النتايج',()=>{matches().forEach(q=>selected.add(q.id));draw()}),btn('إلغاء التحديد',()=>{selected.clear();draw()}),move,
+      btn('حذف المحدد',()=>{if(selected.size&&confirm(`تحذف ${selected.size} سؤال؟`)){DB.questions=DB.questions.filter(q=>!selected.has(q.id));selected.clear();save();admin()}},'bad')),box)}
+function formTab(){
+  if(!sections().length)return h('div',{class:'card'},'اعمل مادة وقسم الأول.',h('br'),btn('المواد والأقسام',()=>{tab='cats';admin()},'pri'));
+  const old=DB.questions.find(q=>q.id===editing);
+  const sec=secSelect(old?old.sec:lastSec), text=h('textarea',{rows:5,value:old?old.q:'',dir:'auto'});
+  const ar=h('textarea',{rows:2,value:old?old.ar:''}), en=h('textarea',{rows:2,value:old?old.en:'',dir:'ltr'});
+  let list=old?[...old.o]:['','','',''], correct=old?old.c:0;
+  const box=h('div');
+  const draw=()=>box.replaceChildren(...list.map((v,i)=>h('div',{class:'row',style:'margin-bottom:6px'},h('input',{type:'radio',name:'c',checked:correct===i,onchange(){correct=i}}),h('b',{},L(i)),
+    h('input',{style:'flex:1',dir:'auto',value:v,oninput(){list[i]=this.value}}),btn('✖',()=>{if(list.length<3)return;list.splice(i,1);if(correct>i)correct--;else if(correct===i)correct=0;draw()}))),
+    list.length<6?btn('+ اختيار',()=>{list.push('');draw()}):'');
+  draw();
+  return h('div',{class:'card'},h('label',{},'القسم'),sec,h('label',{},'السؤال (ينفع كود على كذا سطر)'),text,h('label',{},'الاختيارات (علّم على الصح)'),box,
+    h('label',{},'الشرح بالعربي (اختياري)'),ar,h('label',{},'Explanation (اختياري)'),en,h('br'),
+    btn(old?'حفظ التعديل':'إضافة السؤال',()=>{const o=list.map(x=>x.trim());
+      if(!text.value.trim()||o.some(x=>!x))return toast('اكتب السؤال وكل الاختيارات');
+      const q={id:old?old.id:uid(),sec:sec.value,q:text.value.trim(),o,c:correct,ar:ar.value.trim(),en:en.value.trim()};
+      if(old)Object.assign(old,q);else DB.questions.push(q);
+      lastSec=sec.value;save();toast('تم الحفظ ✅');if(old){editing=null;tab='q'}admin()},'pri'))}
+function move(arr,i,d){const j=i+d;if(j<0||j>=arr.length)return;[arr[i],arr[j]]=[arr[j],arr[i]];save();admin()}
+function rename(x){const n=prompt('الاسم الجديد',x.name);if(n&&n.trim()){x.name=n.trim();save();admin()}}
+function catsTab(){const adder=(ph,fn)=>{const i=h('input',{placeholder:ph,style:'flex:1'});return h('form',{class:'row',onsubmit(e){e.preventDefault();if(i.value.trim()){fn(i.value.trim());save();admin()}}},i,h('button',{class:'pri'},'إضافة'))};
+  const drop=(ids,fn)=>{const n=DB.questions.filter(q=>ids.includes(q.sec)).length;if(confirm(`تأكيد الحذف؟ هيتمسح معاه ${n} سؤال و ${files().filter(f=>ids.includes(f.sec)).length} ملف/لينك.`)){const gone=files().filter(f=>ids.includes(f.sec));DB.files=files().filter(f=>!ids.includes(f.sec));removeStored(gone);DB.questions=DB.questions.filter(q=>!ids.includes(q.sec));fn();save();admin()}};
+  return [h('div',{class:'card'},adder('اسم مادة جديدة (مثلاً C++)',n=>DB.cats.push({id:uid(),name:n,sections:[]}))),
+    ...DB.cats.map((c,ci)=>h('div',{class:'card'},h('div',{class:'row'},h('b',{class:'grow'},c.name),btn('▲',()=>move(DB.cats,ci,-1)),btn('▼',()=>move(DB.cats,ci,1)),btn('تعديل',()=>rename(c)),btn('حذف',()=>drop(c.sections.map(s=>s.id),()=>DB.cats.splice(ci,1)),'bad')),
+      c.sections.map((s,si)=>h('div',{class:'item row'},h('span',{class:'grow'},s.name+' ('+DB.questions.filter(q=>q.sec===s.id).length+')'),btn('▲',()=>move(c.sections,si,-1)),btn('▼',()=>move(c.sections,si,1)),btn('تعديل',()=>rename(s)),btn('حذف',()=>drop([s.id],()=>c.sections.splice(si,1)),'bad'))),
+      h('br'),adder('قسم جديد (مثلاً محاضرة 1)',n=>c.sections.push({id:uid(),name:n}))))]}
+function ensureSec(cn,sn){let c=DB.cats.find(x=>x.name===cn);if(!c)DB.cats.push(c={id:uid(),name:cn,sections:[]});let s=c.sections.find(x=>x.name===sn);if(!s)c.sections.push(s={id:uid(),name:sn});return s.id}
+function parseText(t){const out=[],errors=[];
+  t.replace(/\r/g,'').split(/\n\s*---\s*\n/).forEach((block,n)=>{if(!block.trim())return;const q=[],o=[];let c=-1,ar='',en='';
+    block.trim().split('\n').forEach(line=>{let m;
+      if((m=line.match(/^\s*AR:\s*(.*)/i)))ar=m[1];else if((m=line.match(/^\s*EN:\s*(.*)/i)))en=m[1];
+      else if((m=line.match(/^\s*(\*)?\s*([A-F])\)\s*(.+)/))&&m[2]===L(o.length)){if(m[1])c=o.length;o.push(m[3].trim())}
+      else if(!o.length)q.push(line)});
+    const text=q.join('\n').replace(/^\s*Q:\s*/i,'').trim();
+    if(text&&o.length>1&&c>=0)out.push({question:text,options:o,correct:c,arExplanation:ar,enExplanation:en});else errors.push(n+1)});
+  return {out,errors}}
+function addItems(items,fallback){let added=0,skipped=0;
+  items.forEach(x=>{const text=x&&(x.question||x.q),o=x&&(x.options||x.o),c=Number(x&&(x.correct??x.c));
+    if(typeof text!=='string'||!Array.isArray(o)||o.length<2||o.length>6||!Number.isInteger(c)||c<0||c>=o.length){skipped++;return}
+    const sec=fallback||ensureSec(String(x.category||'مستورد'),String(x.section||x.lectureLabel||'عام'));
+    DB.questions.push({id:uid(),sec,q:text,o:o.map(String),c,ar:x.arExplanation||x.ar||'',en:x.enExplanation||x.en||''});added++});
+  save();admin();toast(`اتضاف ${added} سؤال`+(skipped?` • اترفض ${skipped}`:''))}
+function bulkTab(){const sec=secSelect(lastSec,'اختار القسم...'), area=h('textarea',{rows:10,dir:'auto',placeholder:'Q: What is 2+2?\nA) 3\n*B) 4\nC) 5\nAR: شرح اختياري\n---\nQ: السؤال اللي بعده'});
+  return [h('div',{class:'card'},h('b',{},'لصق أسئلة كتير مرة واحدة'),h('p',{class:'mut'},'حط * قبل الإجابة الصح، و --- في سطر لوحده بين كل سؤال والتاني.'),sec,area,
+      btn('إضافة',()=>{if(!sec.value)return toast('اختار القسم الأول');const r=parseText(area.value);
+        if(r.errors.length)return toast('راجع الأسئلة رقم: '+r.errors.join(', '));if(r.out.length)addItems(r.out,sec.value)},'pri')),
+    h('div',{class:'card'},h('b',{},'استيراد ملف JSON'),h('p',{class:'mut'},'بيضيف على الموجود. لو رفعت نفس الملف مرتين الأسئلة هتتكرر.'),
+      h('input',{type:'file',accept:'.json',async onchange(){try{const d=JSON.parse(await this.files[0].text());
+        const items=Array.isArray(d)?d:d.questions.map(q=>{const c=d.cats.find(c=>c.sections.some(s=>s.id===q.sec));return {...q,category:c&&c.name,section:c&&c.sections.find(s=>s.id===q.sec).name}});
+        addItems(items)}catch(e){toast('الملف مش مظبوط')}}}))]}
+function download(name,content,type){const a=h('a',{href:URL.createObjectURL(new Blob([content],{type})),download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function publish(){const data={...DB,version:Date.now()};const page=PRISTINE.cloneNode(true);
+  page.querySelector('#seed').textContent=JSON.stringify(data).replace(/</g,'\\u003c');
+  download('College-Quiz.html','<!DOCTYPE html>\n'+page.outerHTML,'text/html')}
+function setTab(){const f={};const field=(k,label)=>[h('label',{},label),f[k]=h('input',{value:DB.settings[k],dir:'auto'})];
+  return [h('div',{class:'card'},field('name','اسم المنصة'),field('owner','اسمك'),field('desc','الوصف'),CLOUD?null:field('pass','كلمة مرور الأدمن'),h('br'),h('br'),
+      btn('حفظ',()=>{if((!CLOUD&&!f.pass.value)||!f.name.value.trim())return toast('الاسم وكلمة المرور مطلوبين');for(const k in f)DB.settings[k]=f[k].value;save();admin();toast('تم الحفظ')},'pri')),
+    CLOUD?h('div',{class:'card'},h('b',{},'☁️ Supabase متوصل'),h('p',{},'أي تعديل بيتحفظ أونلاين تلقائي.'),btn('إعادة محاولة الرفع',()=>{dirty=true;push()})):h('div',{class:'card'},h('b',{},'🚀 النشر'),h('p',{},'تعديلاتك محفوظة في متصفحك بس. علشان زمايلك يشوفوها: نزّل النسخة المحدثة وابعتها لهم أو ارفعها مكان القديمة.'),
+      btn('نزّل College-Quiz.html المحدث',publish,'pri')),
+    h('div',{class:'card row'},btn('💾 نسخة احتياطية JSON',()=>download('college-quiz-backup.json',JSON.stringify(DB,null,1),'application/json')),
+      store.get(BKEY)?btn('استرجع شغلك قبل آخر تحديث للملف',()=>{if(confirm('هيستبدل البيانات الحالية. متأكد؟')){DB=store.get(BKEY);save();admin()}}):null,
+      btn('🗑️ تصفير كل الأسئلة',()=>{if(confirm('تمسح كل الأسئلة؟ خد نسخة احتياطية الأول.')){DB.questions=[];selected.clear();save();admin()}},'bad'))]}
+
+if((store.get(TKEY))==='dark')document.documentElement.classList.add('dark');
+$('themeBtn').onclick=()=>store.set(TKEY,document.documentElement.classList.toggle('dark')?'dark':'light');
+$('brand').onclick=home;$('adminBtn').onclick=admin;
+boot();
+</script>
+</body>
+</html>
