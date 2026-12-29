@@ -83,7 +83,7 @@ function save(){if(CLOUD){dirty=true;store.set(CKEY,{data:DB,dirty,stamp});push(
 
 /* ---------- Supabase ---------- */
 const CLOUD=!!(SUPABASE_URL&&SUPABASE_KEY), CKEY='college_quiz_cloud';
-let session=null, stamp=null, dirty=false, pushing=false;
+let session=null, stamp=null, dirty=false, pushing=false, allowed=false;
 async function api(path,opt={},retry=true){
   const headers={apikey:SUPABASE_KEY,'Content-Type':'application/json',...opt.headers};
   if(session)headers.Authorization='Bearer '+session.access_token;
@@ -109,6 +109,7 @@ async function login(email,password){
   session=await api('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})},false);
   try{const me=await api('/rest/v1/admins?select=user_id');
     if(!me.length)throw new Error('الحساب ده مش أدمن');
+    store.set(AKEY,true);rows=null;
     const row=await fetchCloud(),cache=store.get(CKEY);
     if(cache&&cache.dirty&&confirm('فيه تعديلات على الجهاز ده لسه مترفعتش. ترفعها وتستبدل الموجود أونلاين؟')){DB=cache.data;stamp=row?row.updated_at:null;save()}
     else if(row){DB=row.data;stamp=row.updated_at;dirty=false;store.set(CKEY,{data:DB,dirty,stamp})}
@@ -116,19 +117,89 @@ async function login(email,password){
   }catch(e){session=null;throw e}}
 async function boot(){
   if(!CLOUD)return home();
+  allowed=false;DB=seed;stamp=null;
+  const name=store.get(NKEY);
+  if(!name)return gate();
   show(h('div',{class:'card'},'جاري التحميل...'));
-  const cache=store.get(CKEY);
-  try{const row=await fetchCloud();if(row){DB=row.data;stamp=row.updated_at;if(!(cache&&cache.dirty))store.set(CKEY,{data:DB,dirty:false,stamp})}}
-  catch(e){if(cache)DB=cache.data;toast('مفيش اتصال بقاعدة البيانات: '+e.message)}
-  if(!logged)home()}
+  try{if(await enter(name)){if(!logged){home();trackVisit()}}else{store.set(NKEY,null);if(!logged)gate('الاسم ده مش موجود في الكشف')}}
+  catch(e){if(!logged)gate('مشكلة في الاتصال: '+e.message)}}
+async function enter(name){
+  const r=await api('/rest/v1/rpc/get_quiz',{method:'POST',body:JSON.stringify({p_name:name})});
+  if(!r||logged)return false;
+  DB=r.data;allowed=true;store.set(NKEY,r.name);return true}
+function gate(error){
+  const input=h('input',{placeholder:'الاسم الثلاثي على الأقل',required:true,maxLength:100,autocomplete:'name'});
+  const msg=h('p',{style:'color:var(--bad);font-weight:700'},error||'');
+  const go=h('button',{class:'pri',style:'width:100%'},'دخول');
+  show(h('form',{class:'card',async onsubmit(e){e.preventDefault();go.disabled=true;msg.textContent='';
+      try{if(await enter(input.value.trim())){home();trackVisit()}else msg.textContent='الاسم ده مش موجود في الكشف. اكتبه ثلاثي زي ما هو متسجل في الكلية.'}
+      catch(x){msg.textContent='مشكلة في الاتصال: '+x.message}go.disabled=false}},
+    h('h2',{},'أهلًا بيك 👋'),h('p',{},'اكتب اسمك علشان تدخل.'),input,msg,go,
+    h('p',{class:'mut'},'اسمك وزياراتك ونتايجك بتتسجل وبيشوفها مسؤول المنصة.')))}
 function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 const cat=id=>DB.cats.find(c=>c.id===id);
 const sections=()=>DB.cats.flatMap(c=>c.sections.map(s=>({...s,cat:c})));
 const secName=id=>{const s=sections().find(x=>x.id===id);return s?s.cat.name+' • '+s.name:'بدون قسم'};
 const qsOfCat=c=>DB.questions.filter(q=>c.sections.some(s=>s.id===q.sec));
 function header(){const s=DB.settings;document.title=s.name;$('siteName').textContent=s.name;$('owner').textContent=s.owner;
+  $('foot').hidden=CLOUD&&!allowed&&!logged;
   $('foot').textContent=s.owner+' • '+s.name+' — '+DB.questions.length+' سؤال';}
 function show(...nodes){app.replaceChildren(...nodes.flat().filter(Boolean));header();window.scrollTo(0,0)}
+
+/* ---------- visits & results ---------- */
+const NKEY='college_quiz_name', VKEY='college_quiz_visitor', AKEY='college_quiz_is_admin';
+function visitor(){let v=store.get(VKEY);if(!v){v=uid();store.set(VKEY,v)}return v}
+function track(type,details={}){
+  if(!CLOUD||logged||store.get(AKEY))return;
+  api('/rest/v1/activity',{method:'POST',headers:{Prefer:'return=minimal'},
+    body:JSON.stringify({visitor_id:visitor(),name:store.get(NKEY)||null,type,details})}).catch(()=>{})}
+function trackVisit(){try{if(sessionStorage.getItem('cq_visit'))return;sessionStorage.setItem('cq_visit','1')}catch(e){}track('visit')}
+let rows=null;
+async function loadStats(){
+  try{const all=[];for(let from=0;from<20000;from+=1000){
+      const part=await api('/rest/v1/activity?select=*&order=id.desc&limit=1000&offset='+from);all.push(...part);if(part.length<1000)break}
+    rows=all;if(tab==='stats'&&logged)admin()}
+  catch(e){toast('مقدرتش أجيب الإحصائيات: '+e.message)}}
+function csv(){const cell=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  const lines=[['الوقت','الاسم','النوع','القسم','الصح','الإجمالي','النسبة']].concat(rows.map(r=>{const d=r.details||{};
+    return [new Date(r.created_at).toLocaleString('ar-EG'),r.name||'',r.type==='visit'?'زيارة':'امتحان',d.section||'',d.right??'',d.total??'',d.pct??'']}));
+  download('college-quiz-results.csv','\ufeff'+lines.map(l=>l.map(cell).join(',')).join('\n'),'text/csv')}
+function statsTab(){
+  if(!CLOUD)return h('div',{class:'card'},'الإحصائيات محتاجة Supabase');
+  if(!rows){loadStats();return h('div',{class:'card'},'جاري التحميل...',h('br'),btn('إعادة المحاولة',loadStats))}
+  const visits=rows.filter(r=>r.type==='visit'),tries=rows.filter(r=>r.type==='attempt'&&r.details&&Array.isArray(r.details.answers));
+  const today=new Date().toDateString(),avg=a=>a.length?Math.round(a.reduce((x,r)=>x+Number(r.details.pct||0),0)/a.length):0;
+  const stat=(n,v)=>h('div',{class:'card'},h('div',{class:'mut'},n),h('h2',{style:'margin:0'},String(v)));
+  const people=new Map();rows.forEach(r=>{const p=people.get(r.visitor_id)||{name:null,visits:0,tries:[],last:r.created_at};
+    p.name=p.name||r.name;if(r.type==='visit')p.visits++;else if(tries.includes(r))p.tries.push(r);people.set(r.visitor_id,p)});
+  const missed=new Map();tries.forEach(r=>r.details.answers.forEach(a=>{if(a.a===null)return;const m=missed.get(a.q)||{n:0,w:0};m.n++;if(!a.ok)m.w++;missed.set(a.q,m)}));
+  const when=t=>new Date(t).toLocaleString('ar-EG');
+  const attempt=r=>{const d=r.details,body=h('div');return h('details',{class:'item',ontoggle(){if(this.open&&!body.firstChild)body.append(...d.answers.map(a=>h('div',{class:'item'},h('bdi',{},(a.a===null?'⏭️ ':a.ok?'✅ ':'❌ ')+a.q),a.a===null?null:h('div',{class:'mut'},'إجابته: ',h('bdi',{},a.a)))))}},
+    h('summary',{},`${r.name||'بدون اسم'} • ${d.right}/${d.total} (${d.pct}%)`),h('div',{class:'mut'},d.section+' • '+when(r.created_at)),body)};
+  return [h('div',{class:'row'},btn('🔄 تحديث',()=>{rows=null;admin()}),btn('⬇️ تنزيل Excel (CSV)',csv),
+      btn('🗑️ مسح السجل',async()=>{if(!confirm('تمسح كل الزيارات والنتايج نهائي؟'))return;try{await api('/rest/v1/activity?id=gt.0',{method:'DELETE'});rows=null;admin()}catch(e){toast(e.message)}},'bad')),
+    h('div',{class:'grid',style:'margin-top:10px'},stat('إجمالي الزيارات',visits.length),stat('زيارات النهارده',visits.filter(r=>new Date(r.created_at).toDateString()===today).length),
+      stat('أجهزة مختلفة',people.size),stat('امتحانات اتحلت',tries.length),stat('متوسط الدرجات',avg(tries)+'%')),
+    h('div',{class:'card'},h('b',{},'👥 الطلاب'),[...people.values()].map(p=>h('div',{class:'item'},h('b',{},p.name||'زائر (لسه محلش)'),
+      h('div',{class:'mut'},`زيارات: ${p.visits} • امتحانات: ${p.tries.length} • متوسط: ${avg(p.tries)}% • آخر ظهور: ${when(p.last)}`)))),
+    h('div',{class:'card'},h('b',{},'📝 الامتحانات (آخر 100)'),tries.slice(0,100).map(attempt)),
+    h('div',{class:'card'},h('b',{},'🔥 أكتر أسئلة بتتغلط'),[...missed].filter(x=>x[1].w).sort((a,b)=>b[1].w-a[1].w).slice(0,15).map(([q,m])=>h('div',{class:'item'},h('bdi',{},q),h('div',{class:'mut'},`غلط ${m.w} من ${m.n}`))))]}
+
+/* ---------- students list ---------- */
+let students=null;
+async function loadStudents(){try{students=await api('/rest/v1/students?select=*&order=name');if(tab==='students'&&logged)admin()}catch(e){toast('مقدرتش أجيب الكشف: '+e.message)}}
+async function studentReq(path,method,body){try{await api('/rest/v1/students'+path,{method,headers:{Prefer:'return=minimal'},body:body&&JSON.stringify(body)});students=null;admin()}catch(e){toast(e.message)}}
+function studentsTab(){
+  if(!CLOUD)return h('div',{class:'card'},'محتاج Supabase');
+  if(!students){loadStudents();return h('div',{class:'card'},'جاري التحميل...',h('br'),btn('إعادة المحاولة',loadStudents))}
+  const area=h('textarea',{rows:3,placeholder:'اسم في كل سطر',dir:'auto'}),box=h('div');
+  const draw=q=>box.replaceChildren(...students.filter(x=>(x.name+' '+x.aliases.join(' ')).includes(q)).map(x=>h('div',{class:'item row'},
+    h('span',{class:'grow'},x.name,x.aliases.length?h('div',{class:'mut'},'يدخل كمان بـ: '+x.aliases.join('، ')):null),
+    btn('اسم بديل',()=>{const v=prompt('أسماء بديلة (افصل بفاصلة ،)',x.aliases.join('، '));if(v!==null)studentReq('?id=eq.'+x.id,'PATCH',{aliases:v.split(/[،,]/).map(t=>t.trim()).filter(Boolean)})}),
+    btn('حذف',()=>{if(confirm('تحذف '+x.name+'؟'))studentReq('?id=eq.'+x.id,'DELETE')},'bad'))));
+  draw('');
+  return [h('div',{class:'card'},h('b',{},'إضافة طلاب'),area,btn('إضافة',()=>{const list=[...new Set(area.value.split('\n').map(t=>t.trim()).filter(Boolean))];if(list.length)studentReq('','POST',list.map(name=>({name})))},'pri')),
+    h('div',{class:'card'},h('b',{},'الكشف ('+students.length+')'),h('input',{placeholder:'بحث...',oninput(){draw(this.value.trim())}}),box)]}
 
 /* ---------- files / links / videos ---------- */
 const files=()=>DB.files||(DB.files=[]);
@@ -168,6 +239,7 @@ function filesTab(){
 /* ---------- home ---------- */
 let pick={cat:'',sec:''}, opts={mode:'instant',shufQ:false,shufO:false,limit:0,mins:0};
 function home(){stopTimer();
+  if(CLOUD&&!allowed&&!logged){const n=store.get(NKEY);return n?boot():gate()}
   if(pick.cat&&!cat(pick.cat))pick={cat:'',sec:''};
   if(!DB.questions.length&&!files().length){show(h('div',{class:'card'},h('h2',{},'لسه مفيش أسئلة 📭'),h('p',{},'افتح لوحة الأدمن وضيف أول سؤال.'),btn('افتح لوحة الأدمن',admin,'pri')));return}
   const c=cat(pick.cat);
@@ -190,6 +262,7 @@ function home(){stopTimer();
       return list.length?h('details',{class:'card',style:'margin-top:12px',open:!!c||!DB.questions.length},h('summary',{},'📚 الملفات والفيديوهات ('+list.length+')'),list.map(fileCard)):null})(),
     h('div',{class:'card',style:'margin-top:12px'},
       best!==undefined&&h('div',{},'🏆 أعلى درجة: '+best+'%'),
+      CLOUD&&h('div',{class:'mut'},'ℹ️ الزيارات والنتايج بتتسجل وبيشوفها مسؤول المنصة.',store.get(NKEY)?btn('اسمك: '+store.get(NKEY)+' (خروج)',()=>{store.set(NKEY,null);boot()}):null),
       h('label',{},'وضع الاختبار'),mode,
       h('div',{class:'row'},num('limit','عدد الأسئلة (0 = الكل)'),num('mins','الوقت بالدقايق (0 = مفتوح)')),
       check('shufQ','ترتيب عشوائي للأسئلة'),check('shufO','ترتيب عشوائي للاختيارات'),
@@ -219,6 +292,9 @@ function question(){const q=Q.list[Q.i],a=Q.ans[Q.i],done=a!==undefined&&Q.mode=
     h('div',{class:'card nav',style:'margin-top:12px'},Q.list.map((x,i)=>btn(String(i+1),()=>go(i),(i===Q.i?'cur ':'')+(Q.ans[i]===undefined?'':Q.mode==='exam'?'sel':Q.ans[i]===x.c?'ok':'no')))));}
 function finish(){stopTimer();
   const n=Q.list.length,right=Q.list.filter((q,i)=>Q.ans[i]===q.c).length,pct=Math.round(right/n*100),wrong=Q.list.filter((q,i)=>Q.ans[i]!==q.c);
+  const secs=[...new Set(Q.list.map(q=>q.sec))];
+  track('attempt',{section:secs.length===1?secName(secs[0]):'أكتر من قسم',mode:Q.mode,right,total:n,pct,
+    answers:Q.list.map((q,i)=>({q:q.q.slice(0,100),a:Q.ans[i]===undefined?null:q.o[Q.ans[i]].slice(0,80),ok:Q.ans[i]===q.c}))});
   if(Q.scoreKey){const s=store.get(SKEY)||{};s[Q.scoreKey]=Math.max(pct,s[Q.scoreKey]||0);store.set(SKEY,s)}
   show(h('div',{class:'card'},h('h2',{},`النتيجة: ${right} من ${n} (${pct}%)`),h('div',{class:'row'},btn('الرئيسية',home,'pri'),wrong.length?btn('أعد الأسئلة الغلط',()=>start(wrong)):null)),
     Q.list.map((q,i)=>h('div',{class:'card'},h('b',{},Q.ans[i]===q.c?'✅':Q.ans[i]===undefined?'⏭️ لم تُجب':'❌'),qtext(q.q),
@@ -231,10 +307,10 @@ function admin(){stopTimer();
     show(h('form',{class:'card',async onsubmit(e){e.preventDefault();try{await login(em.value.trim(),pw.value);logged=true;admin()}catch(x){toast('فشل الدخول: '+x.message)}}},h('h2',{},'دخول الأدمن'),em,h('br'),h('br'),pw,h('br'),h('br'),h('button',{class:'pri'},'دخول')));return}
   if(!logged){const p=h('input',{type:'password',placeholder:'كلمة المرور'});
     show(h('form',{class:'card',onsubmit(e){e.preventDefault();if(p.value===DB.settings.pass){logged=true;admin()}else toast('كلمة المرور غلط')}},h('h2',{},'دخول الأدمن'),p,h('br'),h('br'),h('button',{class:'pri'},'دخول')));return}
-  const tabs=[['q','📋 الأسئلة'],['add',editing?'✏️ تعديل':'➕ سؤال جديد'],['cats','🗂️ المواد والأقسام'],['files','📚 الملفات'],['bulk','📥 استيراد'],['set','⚙️ الإعدادات والنشر']];
-  show(h('div',{class:'tabs'},tabs.map(([k,n])=>btn(n,()=>{if(k!=='add')editing=null;tab=k;admin()},tab===k?'pri':'')),btn('خروج',()=>{if(dirty&&!confirm('فيه تعديلات لسه مترفعتش. تخرج؟'))return;logged=false;session=null;home()},'bad')),
+  const tabs=[['q','📋 الأسئلة'],['add',editing?'✏️ تعديل':'➕ سؤال جديد'],['cats','🗂️ المواد والأقسام'],['files','📚 الملفات'],['stats','📊 الإحصائيات'],['students','👥 الكشف'],['bulk','📥 استيراد'],['set','⚙️ الإعدادات والنشر']];
+  show(h('div',{class:'tabs'},tabs.map(([k,n])=>btn(n,()=>{if(k!=='add')editing=null;tab=k;admin()},tab===k?'pri':'')),btn('خروج',()=>{if(dirty&&!confirm('فيه تعديلات لسه مترفعتش. تخرج؟'))return;logged=false;session=null;boot()},'bad')),
     h('div',{class:'row mut'},`${DB.questions.length} سؤال • ${DB.cats.length} مادة • ${sections().length} قسم`),
-    ({q:listTab,add:formTab,cats:catsTab,files:filesTab,bulk:bulkTab,set:setTab})[tab]());}
+    ({q:listTab,add:formTab,cats:catsTab,files:filesTab,stats:statsTab,students:studentsTab,bulk:bulkTab,set:setTab})[tab]());}
 function secSelect(value,first){const s=h('select',{},first?h('option',{value:''},first):null,sections().map(x=>h('option',{value:x.id},x.cat.name+' • '+x.name)));if(value)s.value=value;return s}
 function listTab(){const box=h('div');
   const matches=()=>DB.questions.filter(q=>(!filter.sec||q.sec===filter.sec)&&(q.q+' '+q.o.join(' ')).toLowerCase().includes(filter.text.toLowerCase()));
